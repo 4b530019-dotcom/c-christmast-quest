@@ -107,6 +107,7 @@ Minimum version required to store current data is: `+i+`.
 `);let s=ve(t,e,o),u=W.getSymbolSize(t),c=new He(u);return Qe(c,t),je(c),$e(c,t),Ct(c,e,0),t>=7&&Ze(c,t),Xe(c,s),isNaN(r)&&(r=mt.getBestMask(c,Ct.bind(null,c,e))),mt.applyMask(r,c),Ct(c,e,r),{modules:c,version:t,errorCorrectionLevel:e,maskPattern:r,segments:o}}ge.create=function(t,e){if(typeof t>"u"||t==="")throw new Error("No input text");let r=wt.M,o,i;return typeof e<"u"&&(r=wt.from(e.errorCorrectionLevel,wt.M),o=v.from(e.version),i=mt.from(e.maskPattern),e.toSJISFunc&&W.setToSJISFunction(e.toSJISFunc)),tn(t,o,r,i)}});return en();})();
 </script>
 <script>const $ = id => document.getElementById(id);
+const PUBLIC_BROKER='wss://broker.emqx.io:8084/mqtt';
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g,'');
 const roomCode = () => Array.from({length:6},()=> 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random()*31)]).join('');
@@ -355,8 +356,8 @@ function handleBye(e){
   seen.set(e.from,0);
   if(controller()){const p=member(e.from);if(p){p.lastSeen=0;snapshot()}}
 }
-let homeMode=params.get('room')?'join':'create',homeTransport=params.get('broker')?'mqtt':'local';
-let homeName='',homeRoom=(params.get('room')||'').toUpperCase(),homeBroker=params.get('broker')||'',homeRole=params.get('role')==='watch'?'watch':'player';
+let homeMode=params.get('room')?'join':'create',homeTransport='mqtt';
+let homeName='',homeRoom=(params.get('room')||'').toUpperCase(),homeRole=params.get('role')==='watch'?'watch':'player';
 let homeAvatar=randomAvatar();
 function btn(label,act,style='btn',extra=''){return '<button type="button" class="'+style+'" data-act="'+act+'" '+extra+'>'+label+'</button>'}
 function opts(values,selected){return values.map(([v,l])=>'<option value="'+esc(v)+'" '+(String(v)===String(selected)?'selected':'')+'>'+esc(l)+'</option>').join('')}
@@ -371,9 +372,9 @@ function home(){
   (create?selectField('房主角色','homeRole',[['player','參加對戰'],['watch','僅觀戰']],homeRole,'name="role"'):
   '<label class="field">房間代碼<input name="room" maxlength="6" required placeholder="6 位代碼" value="'+esc(homeRoom)+'" style="text-transform:uppercase"></label>'+
   selectField('加入身分','homeRole',[['player','玩家'],['watch','觀眾']],homeRole,'name="role"'))+
-  selectField('連線方式','transportSelect',[['local','本機展示'],['mqtt','MQTT 連線']],homeTransport,'name="transport"')+'</div>'+
+  selectField('連線方式','transportSelect',[['mqtt','線上對戰'],['local','本機展示']],homeTransport,'name="transport"')+'</div>'+
   '<div class="avatar-picker"><span class="avatar" id="avatarPreview" aria-label="你的頭像">'+homeAvatar+'</span><div class="grow"><b>隨機頭像</b><div class="muted">加入後會顯示在排行榜</div></div>'+btn('重新抽選','roll-avatar','btn light small')+'</div>'+
-  (homeTransport==='mqtt'?'<label class="field">MQTT WebSocket Broker<input name="broker" required placeholder="wss://broker.example.com/mqtt" value="'+esc(homeBroker)+'"></label><div class="settings"><label class="field">帳號（選填）<input name="user" autocomplete="username"></label><label class="field">密碼（選填）<input name="pass" type="password" autocomplete="current-password"></label></div><p class="muted">所有參與者需使用同一個支援 WebSocket 的 Broker。</p>':
+  (homeTransport==='mqtt'?'<div class="notice">線上模式會自動連線並建立房間代碼。加入時可掃描邀請 QR Code，或輸入房間代碼。公共測試服務由多人共用，請使用暱稱。</div>':
   '<div class="notice">本機展示會加入 4 位模擬玩家。跨裝置對戰請選擇 MQTT 連線。</div>')+
   '<button class="btn wide" type="submit">'+(create?'建立房間':'進入房間')+'　→</button>'+
   (loadSession()?'<div class="row controls">'+btn('恢復上次房間','resume-session','btn light')+'</div>':'')+'</form>'+
@@ -487,7 +488,7 @@ function render(force=false){
   else key=JSON.stringify([state.stage,state.index,state.settings,state.answers,state.board,state.pauseRequested,state.controller,
     state.members.map(p=>[p.id,p.name,p.avatar,p.role,p.ready,p.score,p.correct,p.responses,p.responseMs,active(p)]),connected,pending,previewWatch,message]);
   if(!force&&key===lastView)return;lastView=key;
-  $('connectionBadge').textContent=me?(connected?(demo?'本機展示':'MQTT 已連線'):'連線中'):'多人對戰';
+  $('connectionBadge').textContent=me?(connected?(demo?'本機展示':'線上已連線'):'連線中'):'多人對戰';
   if(!me){screen.innerHTML=home();return}
   if(!state){screen.innerHTML='<section class="panel"><h2>正在尋找房間…</h2><p class="muted">'+esc(message||'請確認房間代碼與連線方式。')+'</p>'+btn('返回','leave','btn light')+'</section>';return}
   const offline=!connected?'<div class="notice error">連線中斷，正在重新連線。已得分數會保留。</div>':'';
@@ -506,20 +507,17 @@ function readHome(){
   const form=$('homeForm');if(!form)return;
   const f=new FormData(form);
   homeName=String(f.get('name')||'').trim();homeRoom=String(f.get('room')||'').trim().toUpperCase();
-  homeRole=String(f.get('role')||'player');homeBroker=String(f.get('broker')||homeBroker).trim();
+  homeRole=String(f.get('role')||'player');
 }
 function submitHome(){
   const form=$('homeForm');if(!form)return;
   const f=new FormData(form);readHome();
   if(!homeName){message='請輸入暱稱。';render(true);return}
   if(homeMode==='join'&&!/^[A-Z2-9]{6}$/.test(homeRoom)){message='請輸入 6 位房間代碼。';render(true);return}
-  if(homeTransport==='mqtt'){
-    try{const u=new URL(homeBroker);if(!['ws:','wss:'].includes(u.protocol)||u.username||u.password)throw Error()}
-    catch{message='請輸入有效的 WebSocket Broker 網址。';render(true);return}
-  }
   const create=homeMode==='create',room=create?roomCode():homeRoom;
-  const old=loadSession(),resume=!create&&old?.room===room&&old?.transport===homeTransport&&old?.broker===(homeTransport==='mqtt'?homeBroker:'');
-  enterRoom({id:resume?old.id:undefined,name:homeName,avatar:resume?old.avatar:homeAvatar,room,role:homeRole,transport:homeTransport,broker:homeTransport==='mqtt'?homeBroker:'',user:String(f.get('user')||''),pass:String(f.get('pass')||'')},create,resume);
+  const broker=homeTransport==='mqtt'?PUBLIC_BROKER:'';
+  const old=loadSession(),resume=!create&&old?.room===room&&old?.transport===homeTransport&&old?.broker===broker;
+  enterRoom({id:resume?old.id:undefined,name:homeName,avatar:resume?old.avatar:homeAvatar,room,role:homeRole,transport:homeTransport,broker},create,resume);
 }
 function openInvite(role){
   if(!me)return;inviteRole=role;
@@ -532,10 +530,10 @@ function openInvite(role){
 }
 function makeInviteQr(){
   const box=$('qrBox'),base=$('shareBase').value.trim();box.innerHTML='';$('inviteLink').textContent='';
+  if(demo){box.innerHTML='<p class="muted">本機展示無法跨裝置加入。請使用線上對戰建立房間。</p>';return}
   try{
     const u=new URL(base);if(!['http:','https:'].includes(u.protocol))throw Error();
     u.search='';u.hash='';u.searchParams.set('room',me.room);u.searchParams.set('role',inviteRole);
-    if(!demo&&me.broker)u.searchParams.set('broker',me.broker);
     const matrix=QRCore.create(u.toString(),{errorCorrectionLevel:'M'}).modules,n=matrix.size;
     let path='';for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(matrix.get(y,x))path+='M'+(x+4)+' '+(y+4)+'h1v1h-1z';
     box.innerHTML='<svg viewBox="0 0 '+(n+8)+' '+(n+8)+'" role="img" aria-label="房間 QR Code" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="'+path+'" fill="#123b35"/></svg>';
@@ -562,9 +560,8 @@ document.addEventListener('click',e=>{
   }
   if(act==='resume-session'){
     const s=loadSession();if(!s)return;
-    homeMode='join';homeName=s.name;homeRoom=s.room;homeRole=s.role;homeAvatar=validAvatar(s.avatar);homeTransport=s.transport;homeBroker=s.broker||'';
-    if(s.transport==='mqtt'){message='請確認連線資料後進入房間。';render(true)}
-    else enterRoom(s,false,true);
+    homeMode='join';homeName=s.name;homeRoom=s.room;homeRole=s.role;homeAvatar=validAvatar(s.avatar);homeTransport=s.transport;
+    enterRoom({...s,broker:s.transport==='mqtt'?PUBLIC_BROKER:''},false,true);
     return;
   }
   if(act==='close-invite'){$('inviteDialog').close();return}
